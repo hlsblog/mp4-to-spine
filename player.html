@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spine 动画播放器</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+    }
+    
+    .container {
+      text-align: center;
+      padding: 20px;
+    }
+    
+    h1 {
+      margin-bottom: 20px;
+      font-size: 24px;
+      color: #eee;
+    }
+    
+    .player-wrapper {
+      position: relative;
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+    
+    #canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 70vh;
+      border-radius: 8px;
+      background: transparent;
+    }
+    
+    .controls {
+      margin-top: 20px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    
+    button {
+      padding: 10px 20px;
+      font-size: 14px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      background: #4a90d9;
+      color: white;
+      transition: all 0.2s;
+    }
+    
+    button:hover {
+      background: #5a9fe9;
+      transform: translateY(-2px);
+    }
+    
+    button:active {
+      transform: translateY(0);
+    }
+    
+    button.active {
+      background: #2d5a8e;
+    }
+    
+    .info {
+      margin-top: 15px;
+      font-size: 12px;
+      color: #aaa;
+    }
+    
+    .slider-container {
+      margin-top: 15px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    
+    #frameSlider {
+      width: 300px;
+      cursor: pointer;
+    }
+    
+    #frameInfo {
+      min-width: 80px;
+      text-align: center;
+    }
+    
+    .speed-control {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    
+    #speedSlider {
+      width: 150px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🎬 Spine 动画播放器</h1>
+    
+    <div class="player-wrapper">
+      <canvas id="canvas"></canvas>
+    </div>
+    
+    <div class="controls">
+      <button id="playBtn">▶ 播放</button>
+      <button id="pauseBtn">⏸ 暂停</button>
+      <button id="stopBtn">⏹ 停止</button>
+      <button id="loopBtn" class="active">🔁 循环</button>
+    </div>
+    
+    <div class="slider-container">
+      <span>帧:</span>
+      <input type="range" id="frameSlider" min="0" max="51" value="0">
+      <span id="frameInfo">1 / 52</span>
+    </div>
+    
+    <div class="speed-control">
+      <span>速度:</span>
+      <input type="range" id="speedSlider" min="1" max="60" value="30">
+      <span id="speedInfo">30 FPS</span>
+    </div>
+    
+    <div class="info">
+      <p>帧数：52 | 尺寸：473x759 | 格式：PNG (透明背景)</p>
+    </div>
+  </div>
+
+  <script>
+    class SpinePlayer {
+      constructor() {
+        this.canvas = document.getElementById('canvas');
+        this.ctx = this.canvas.getContext('2d');
+        this.images = [];
+        this.currentFrame = 0;
+        this.isPlaying = false;
+        this.isLooping = true;
+        this.fps = 30;
+        this.frameCount = 52;
+        this.animationId = null;
+        this.lastFrameTime = 0;
+        
+        this.initControls();
+        this.loadImages();
+      }
+      
+      async loadImages() {
+        console.log('开始加载图片...');
+        
+        const loadingPromises = [];
+        for (let i = 0; i < this.frameCount; i++) {
+          const frameName = `character_${String(i).padStart(4, '0')}.png`;
+          loadingPromises.push(this.loadImage(frameName, i));
+        }
+        
+        await Promise.all(loadingPromises);
+        console.log(`已加载 ${this.images.length} 帧图片`);
+        
+        // 设置画布尺寸
+        if (this.images[0]) {
+          this.canvas.width = this.images[0].width;
+          this.canvas.height = this.images[0].height;
+          this.render();
+        }
+      }
+      
+      loadImage(filename, index) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            this.images[index] = img;
+            console.log(`已加载：${filename}`);
+            resolve();
+          };
+          img.onerror = (e) => {
+            console.error(`加载失败：${filename}`, e);
+            resolve(); // 继续加载其他帧
+          };
+          img.src = `./spine/${filename}`;
+        });
+      }
+      
+      initControls() {
+        // 播放按钮
+        document.getElementById('playBtn').addEventListener('click', () => this.play());
+        document.getElementById('pauseBtn').addEventListener('click', () => this.pause());
+        document.getElementById('stopBtn').addEventListener('click', () => this.stop());
+        
+        // 循环按钮
+        const loopBtn = document.getElementById('loopBtn');
+        loopBtn.addEventListener('click', () => {
+          this.isLooping = !this.isLooping;
+          loopBtn.classList.toggle('active');
+          loopBtn.textContent = this.isLooping ? '🔁 循环' : '🔂 单次';
+        });
+        
+        // 帧滑块
+        const frameSlider = document.getElementById('frameSlider');
+        frameSlider.addEventListener('input', (e) => {
+          this.currentFrame = parseInt(e.target.value);
+          this.render();
+          this.updateFrameInfo();
+        });
+        
+        // 速度滑块
+        const speedSlider = document.getElementById('speedSlider');
+        speedSlider.addEventListener('input', (e) => {
+          this.fps = parseInt(e.target.value);
+          document.getElementById('speedInfo').textContent = `${this.fps} FPS`;
+        });
+        
+        // 键盘控制
+        document.addEventListener('keydown', (e) => {
+          switch(e.code) {
+            case 'Space':
+              e.preventDefault();
+              this.isPlaying ? this.pause() : this.play();
+              break;
+            case 'ArrowLeft':
+              this.prevFrame();
+              break;
+            case 'ArrowRight':
+              this.nextFrame();
+              break;
+            case 'Home':
+              this.stop();
+              break;
+          }
+        });
+      }
+      
+      play() {
+        if (this.isPlaying) return;
+        if (this.currentFrame >= this.frameCount - 1) {
+          this.currentFrame = 0;
+        }
+        this.isPlaying = true;
+        this.lastFrameTime = performance.now();
+        this.animate();
+      }
+      
+      pause() {
+        this.isPlaying = false;
+        if (this.animationId) {
+          cancelAnimationFrame(this.animationId);
+          this.animationId = null;
+        }
+      }
+      
+      stop() {
+        this.pause();
+        this.currentFrame = 0;
+        this.render();
+        this.updateFrameInfo();
+      }
+      
+      animate() {
+        if (!this.isPlaying) return;
+        
+        const now = performance.now();
+        const frameInterval = 1000 / this.fps;
+        
+        if (now - this.lastFrameTime >= frameInterval) {
+          this.nextFrame();
+          this.lastFrameTime = now;
+        }
+        
+        this.animationId = requestAnimationFrame(() => this.animate());
+      }
+      
+      nextFrame() {
+        this.currentFrame++;
+        if (this.currentFrame >= this.frameCount) {
+          if (this.isLooping) {
+            this.currentFrame = 0;
+          } else {
+            this.currentFrame = this.frameCount - 1;
+            this.pause();
+          }
+        }
+        this.render();
+        this.updateFrameInfo();
+      }
+      
+      prevFrame() {
+        this.currentFrame--;
+        if (this.currentFrame < 0) {
+          this.currentFrame = this.frameCount - 1;
+        }
+        this.render();
+        this.updateFrameInfo();
+      }
+      
+      render() {
+        if (!this.images[this.currentFrame]) return;
+        
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.ctx.drawImage(this.images[this.currentFrame], 0, 0);
+      }
+      
+      updateFrameInfo() {
+        document.getElementById('frameSlider').value = this.currentFrame;
+        document.getElementById('frameInfo').textContent = `${this.currentFrame + 1} / ${this.frameCount}`;
+      }
+    }
+    
+    // 初始化播放器
+    window.addEventListener('DOMContentLoaded', () => {
+      new SpinePlayer();
+    });
+  </script>
+</body>
+</html>

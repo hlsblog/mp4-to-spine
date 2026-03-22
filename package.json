@@ -1,0 +1,28 @@
+{
+  "name": "mp4-to-frame",
+  "version": "1.0.0",
+  "description": "将 MP4 视频转换为透明背景的帧动画序列图，并去除水印",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "player": "npx http-server ./output -p 8080 -o player.html"
+  },
+  "keywords": [
+    "mp4",
+    "frame",
+    "animation",
+    "transparent",
+    "watermark",
+    "spine"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "fluent-ffmpeg": "^2.1.2",
+    "sharp": "^0.30.7"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1"
+  }
+}
